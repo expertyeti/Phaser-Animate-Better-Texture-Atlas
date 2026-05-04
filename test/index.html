@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debugger BTA - Genesis Engine</title>
+    
+    <!-- 1. Cargamos Phaser -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+    
+    <!-- 2. Cargamos TU PLUGIN desde la rama main de GitHub -->
+    <script src="https://cdn.jsdelivr.net/gh/expertyeti/Phaser-Animate-Better-Texture-Atlas@main/dist/webmaps.umd.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #121212; color: #e0e0e0; margin: 0; 
+            display: flex; flex-direction: column; align-items: center; padding: 20px;
+        }
+        .toolbar {
+            background-color: #1e1e1e; padding: 15px; border-radius: 8px; width: 100%; max-width: 1200px;
+            border: 1px solid #333; margin-bottom: 20px; display: flex; justify-content: center; gap: 20px;
+            align-items: center; box-shadow: 0 4px 10px rgba(0,0,0,0.5); flex-wrap: wrap;
+        }
+        select, input[type="file"] {
+            background: #2c2c2c; color: #fff; border: 1px solid #555;
+            padding: 8px; border-radius: 4px; cursor: pointer;
+        }
+        .split-view {
+            display: flex; flex-direction: row; width: 100%; max-width: 1600px; gap: 20px; justify-content: center;
+        }
+        .view-col { flex: 1; display: flex; flex-direction: column; align-items: center; }
+        .view-title { margin-bottom: 10px; font-weight: bold; color: #89b4fa; font-size: 1.2em; }
+        canvas {
+            width: 100% !important; height: auto !important; aspect-ratio: 4/3;
+            border: 2px solid #333; border-radius: 8px;
+            background-color: #1a1a1a; box-shadow: 0 10px 20px rgba(0,0,0,0.6);
+        }
+        #raw-canvas { cursor: grab; } #raw-canvas:active { cursor: grabbing; }
+    </style>
+</head>
+<body>
+
+    <div class="toolbar">
+        <div>
+            <label><strong>Subir Custom BTA: </strong></label>
+            <input type="file" id="file-input" multiple accept=".png,.json">
+        </div>
+        <div>
+            <label><strong>Animación: </strong></label>
+            <select id="anim-select" disabled><option>Cargando...</option></select>
+        </div>
+    </div>
+
+    <div class="split-view">
+        <div class="view-col">
+            <div class="view-title">Phaser 3 (Native API)</div>
+            <div id="phaser-container"></div>
+        </div>
+        <div class="view-col">
+            <div class="view-title">Canvas2D Nativo</div>
+            <canvas id="raw-canvas" width="800" height="600"></canvas>
+        </div>
+    </div>
+
+    <!-- 3. Cargamos los controladores separados -->
+    <script src="canvas/app.js"></script>
+    <script src="phaser/app.js"></script>
+
+    <!-- 4. Lógica de Interfaz y Coordinación -->
+    <script>
+        // Registramos el plugin globalmente
+        if (window.WebMaps && window.Phaser) {
+            window.WebMaps.registerPhaser(window.Phaser);
+        }
+
+        const animSelect = document.getElementById('anim-select');
+
+        // Función global llamada por los apps cuando terminan de detectar las animaciones
+        window.onAssetsLoaded = (animNames) => {
+            animSelect.innerHTML = '';
+            if (animNames.length > 0) {
+                animSelect.disabled = false;
+                animNames.forEach(name => {
+                    const opt = document.createElement('option');
+                    opt.value = name; opt.textContent = name;
+                    animSelect.appendChild(opt);
+                });
+            }
+        };
+
+        // Al cambiar el dropdown, avisamos a ambos entornos que cambien de animación
+        animSelect.addEventListener('change', (e) => {
+            const animName = e.target.value;
+            if (window.phaserPlay) window.phaserPlay(animName);
+            if (window.canvasPlay) window.canvasPlay(animName);
+        });
+
+        // Orquestador de carga para ambos entornos
+        async function loadAssets(urls) {
+            animSelect.innerHTML = '<option>Procesando...</option>';
+            animSelect.disabled = true;
+            
+            // Iniciamos ambos motores con las URLs proporcionadas
+            if (window.phaserLoad) window.phaserLoad(urls);
+            if (window.canvasLoad) await window.canvasLoad(urls);
+        }
+
+        // Carga de archivos manual por el usuario
+        document.getElementById('file-input').addEventListener('change', async (e) => {
+            const files = e.target.files;
+            if (files.length !== 3) { alert("Selecciona exactamente los 3 archivos: PNG, Spritemap y Animation JSON"); return; }
+
+            let pngFile, smFile, animFile;
+            for (let f of files) {
+                if (f.name.toLowerCase().endsWith('.png')) pngFile = f;
+                else if (f.name.toLowerCase().endsWith('.json')) {
+                    const text = await f.text();
+                    if (text.includes('"ATLAS"') || text.includes('"SPRITES"')) smFile = f;
+                    else animFile = f;
+                }
+            }
+            
+            const urls = {
+                png: URL.createObjectURL(pngFile),
+                sm: URL.createObjectURL(smFile),
+                anim: URL.createObjectURL(animFile)
+            };
+            loadAssets(urls);
+        });
+
+        // Carga los assets por defecto al iniciar la página
+        window.onload = () => {
+            const defaultUrls = {
+                png: 'assets/spritemap1.png',
+                sm: 'assets/spritemap1.json',
+                anim: 'assets/Animation.json'
+            };
+            loadAssets(defaultUrls).catch(e => console.warn("Aún no hay assets por defecto en test/assets/"));
+        };
+    </script>
+</body>
+</html>
