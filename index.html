@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visor BTA - Genesis Engine (Local CDN)</title>
+    <!-- 1. Cargamos Phaser -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+    
+    <!-- 2. Cargamos TU PLUGIN desde la carpeta de compilación (Simulando el CDN) -->
+    <script src="./dist/webmaps.umd.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #121212; color: #e0e0e0;
+            margin: 0; padding: 20px;
+            display: flex; flex-direction: column; align-items: center;
+        }
+        .panel {
+            background-color: #1e1e1e; border: 1px solid #333;
+            border-radius: 8px; padding: 20px; margin-bottom: 20px;
+            width: 100%; max-width: 800px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.5); text-align: center;
+        }
+        h2 { margin-top: 0; color: #ffffff; }
+        .instrucciones { font-size: 0.9em; color: #a0a0a0; margin-bottom: 15px; }
+        
+        input[type="file"] {
+            display: block; margin: 0 auto 15px auto; padding: 15px;
+            background-color: #2c2c2c; border: 2px dashed #555;
+            border-radius: 6px; cursor: pointer; width: 80%; color:#fff;
+        }
+        select {
+            padding: 10px; border-radius: 6px; background: #2c2c2c;
+            border: 1px solid #555; color: #e0e0e0; min-width: 250px; cursor: pointer;
+        }
+        
+        .split-view {
+            display: flex; flex-direction: row; width: 100%; max-width: 1600px; gap: 20px; justify-content: center;
+        }
+        .view-col { flex: 1; display: flex; flex-direction: column; align-items: center; }
+        .view-title { margin-bottom: 10px; font-weight: bold; color: #89b4fa; font-size: 1.2em; }
+        
+        canvas {
+            width: 100% !important; height: auto !important; aspect-ratio: 4/3;
+            border: 2px solid #333; border-radius: 8px;
+            background-color: #1a1a1a; box-shadow: 0 10px 20px rgba(0,0,0,0.6);
+        }
+        #raw-canvas { cursor: grab; } #raw-canvas:active { cursor: grabbing; }
+    </style>
+</head>
+<body>
+
+<div class="panel">
+    <h2>Debugger BTA (Genesis Engine)</h2>
+    <div class="instrucciones">
+        Leyendo el plugin desde <code>dist/webmaps.umd.js</code>.<br>
+        Ahora usando instanciación nativa: <code>this.load.BTA</code> y <code>this.add.BTA</code>
+    </div>
+    <input type="file" id="file-input" multiple accept=".png,.json">
+    <div>
+        <select id="anim-select" disabled>
+            <option>Esperando archivos...</option>
+        </select>
+    </div>
+</div>
+
+<div class="split-view">
+    <div class="view-col">
+        <div class="view-title">Phaser 3 (Native API)</div>
+        <div id="phaser-container"></div>
+    </div>
+    <div class="view-col">
+        <div class="view-title">Canvas2D Nativo</div>
+        <canvas id="raw-canvas" width="800" height="600"></canvas>
+    </div>
+</div>
+
+<script>
+    // Aseguramos que el plugin está registrado globalmente en Phaser
+    if (window.WebMaps && window.Phaser) {
+        window.WebMaps.registerPhaser(window.Phaser);
+    }
+
+    let game = null;
+    let rawAtlas = null;
+    let rawAnims = [];
+    let currentRawAnim = null;
+    let rawFrame = 0; let rawAcc = 0; let rawLastTime = 0;
+
+    let rawCamX = 400; let rawCamY = 300; 
+    let isRawDragging = false;
+    const rawCanvas = document.getElementById('raw-canvas');
+
+    rawCanvas.addEventListener('mousedown', () => isRawDragging = true);
+    window.addEventListener('mouseup', () => isRawDragging = false);
+    window.addEventListener('mousemove', (e) => {
+        if (!isRawDragging) return;
+        const rect = rawCanvas.getBoundingClientRect();
+        rawCamX += e.movementX * (rawCanvas.width / rect.width);
+        rawCamY += e.movementY * (rawCanvas.height / rect.height);
+    });
+
+    function renderRawCanvas(time) {
+        requestAnimationFrame(renderRawCanvas);
+        if (!rawLastTime) rawLastTime = time;
+        const delta = time - rawLastTime;
+        rawLastTime = time;
+
+        if (rawAtlas && currentRawAnim) {
+            rawAcc += delta;
+            const fd = 1000 / rawAtlas.fps;
+            while (rawAcc >= fd) {
+                rawAcc -= fd;
+                rawFrame = (rawFrame + 1) % currentRawAnim.duration;
+            }
+            WebMaps.renderFrame(rawAtlas, currentRawAnim, rawFrame, rawCanvas, {
+                tx: rawCamX, ty: rawCamY, backgroundColor: '#1a1a1a'
+            });
+        }
+    }
+    requestAnimationFrame(renderRawCanvas);
+
+    function centerCameraOnSprite(scene, player, animName) {
+        // Al heredar nativamente, player.animations y player.atlas existen directo en el objeto
+        const animData = player.animations.find(a => a.name === animName);
+        const bounds = WebMaps.computeBounds(player.atlas, animData);
+
+        if (bounds) {
+            const gameW = scene.scale.width;
+            const gameH = scene.scale.height;
+
+            const spriteRealCenterX = bounds.minX + (bounds.width / 2);
+            const spriteRealCenterY = bounds.minY + (bounds.height / 2);
+            
+            // Usamos los setters físicos heredados de Phaser
+            player.setX((gameW / 2) - spriteRealCenterX);
+            player.setY((gameH / 2) - spriteRealCenterY);
+
+            rawCamX = (gameW / 2) - spriteRealCenterX;
+            rawCamY = (gameH / 2) - spriteRealCenterY;
+
+            const padding = 50;
+            const scaleX = gameW / (bounds.width + padding);
+            const scaleY = gameH / (bounds.height + padding);
+            
+            let finalScale = Math.min(scaleX, scaleY);
+            if (finalScale > 1) finalScale = 1;
+
+            scene.cameras.main.setZoom(finalScale);
+        }
+    }
+
+    function updateSelect(scene, player, animNames) {
+        const select = document.getElementById('anim-select');
+        select.innerHTML = '';
+        
+        if (animNames && animNames.length > 0) {
+            select.disabled = false;
+            
+            animNames.forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                select.appendChild(opt);
+            });
+
+            player.playAnim(animNames[0]);
+            centerCameraOnSprite(scene, player, animNames[0]);
+            
+            currentRawAnim = rawAnims.find(a => a.name === animNames[0]);
+            rawFrame = 0;
+
+            select.onchange = (e) => {
+                const newAnim = e.target.value;
+                player.playAnim(newAnim);
+                centerCameraOnSprite(scene, player, newAnim);
+
+                currentRawAnim = rawAnims.find(a => a.name === newAnim);
+                rawFrame = 0;
+            };
+        }
+    }
+
+    class ViewerScene extends Phaser.Scene {
+        constructor() { super('ViewerScene'); }
+        
+        preload() {
+            const urls = this.registry.get('urls');
+            if (!urls) return;
+
+            this.currentKey = 'bta_' + Date.now();
+            
+            // --- NUEVO: API de Carga Nativa ---
+            this.load.BTA(this.currentKey, urls.png, urls.sm, urls.anim);
+        }
+        
+        create() {
+            if (!this.currentKey) return;
+            
+            // --- NUEVO: API de Creación Nativa ---
+            this.player = this.add.BTA(0, 0, this.currentKey);
+            
+            this.input.on('pointermove', (pointer) => {
+                if (!pointer.isDown) return;
+                this.cameras.main.scrollX -= (pointer.x - pointer.prevPosition.x) / this.cameras.main.zoom;
+                this.cameras.main.scrollY -= (pointer.y - pointer.prevPosition.y) / this.cameras.main.zoom;
+            });
+            this.input.on('wheel', (pointer, gameObjects, deltaX, deltaY, deltaZ) => {
+                const zoom = this.cameras.main.zoom;
+                this.cameras.main.zoom = Phaser.Math.Clamp(zoom - deltaY * 0.001, 0.1, 5);
+            });
+
+            // Pasamos this.player.labelNames directo, ya que están en el objeto principal
+            updateSelect(this, this.player, this.player.labelNames);
+        }
+    }
+
+    document.getElementById('file-input').addEventListener('change', async (e) => {
+        const files = e.target.files;
+        if (files.length !== 3) { alert("Selecciona los 3 archivos al mismo tiempo."); return; }
+
+        let pngFile, smFile, animFile;
+        for (let i = 0; i < files.length; i++) {
+            const f = files[i];
+            if (f.name.toLowerCase().endsWith('.png')) pngFile = f;
+            else if (f.name.toLowerCase().endsWith('.json')) {
+                const text = await f.text();
+                if (text.includes('"ATLAS"') || text.includes('"SPRITES"')) smFile = f;
+                else animFile = f;
+            }
+        }
+
+        const select = document.getElementById('anim-select');
+        select.innerHTML = '<option>Procesando atlas...</option>';
+        select.disabled = true;
+
+        rawAtlas = await WebMaps.load(pngFile, smFile, animFile);
+        rawAnims = WebMaps.getAnimations(rawAtlas);
+
+        const urls = { png: URL.createObjectURL(pngFile), sm: URL.createObjectURL(smFile), anim: URL.createObjectURL(animFile) };
+
+        if (!game) {
+            const config = {
+                type: Phaser.WEBGL, width: 800, height: 600, parent: 'phaser-container',
+                backgroundColor: '#1a1a1a', scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+                scene: ViewerScene
+            };
+            game = new Phaser.Game(config);
+            game.events.once('ready', () => {
+                const scene = game.scene.getScene('ViewerScene');
+                scene.registry.set('urls', urls);
+                scene.scene.restart();
+            });
+        } else {
+            const scene = game.scene.getScene('ViewerScene');
+            scene.cameras.main.setScroll(0, 0); scene.cameras.main.setZoom(1);
+            scene.registry.set('urls', urls); scene.scene.restart();
+        }
+    });
+</script>
+
+</body>
+</html>

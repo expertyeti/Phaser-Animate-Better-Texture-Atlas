@@ -1,0 +1,24 @@
+{
+  "name": "phaser-bta-webmaps",
+  "version": "1.0.0",
+  "description": "Genesis Engine BTA Renderer for Phaser 3 and native canvas",
+  "main": "dist/webmaps.umd.js",
+  "module": "dist/webmaps.es.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "author": "Britex",
+  "license": "MIT",
+  "devDependencies": {
+    "terser": "^5.46.2",
+    "vite": "^5.2.0"
+  },
+  "peerDependencies": {
+    "phaser": "^3.80.0"
+  },
+  "files": [
+    "dist"
+  ]
+}
